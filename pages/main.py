@@ -8,25 +8,104 @@ from pydub import AudioSegment
 import whisper
 from newspaper import Article
 import yt_dlp
+import fitz
+import pytesseract
+from pdf2image import convert_from_path
 
 # ---------- Helper Functions ----------
 
 def clean_text(text):
     """Remove extra spaces and newlines"""
-    text = re.sub(r'\s+', ' ', text)
+    text = re.sub(r'\s+', ' ', text) 
     return text.strip()
+
 
 def process_pdf(pdf_file):
     with st.spinner("📄 Extracting text from PDF..."):
-        temp_path = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf").name
-        with open(temp_path, "wb") as f:
-            f.write(pdf_file.read())
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            tmp.write(pdf_file.read())
+            tmp_path = tmp.name
 
-        reader = PyMuPDFReader()
-        docs = reader.load(file_path=temp_path)
-        text = " ".join([doc.text for doc in docs])
-        os.remove(temp_path)
-    return clean_text(text)
+        pdf_doc = fitz.open(tmp_path)
+        text_chunks = []
+
+        for page_num in range(len(pdf_doc)):
+            page = pdf_doc[page_num]
+            text = page.get_text("text").strip()
+
+            # If little or no text, or suspicious encoding → OCR
+            if not text or len(text) < 20:
+                pix = page.get_pixmap(dpi=300)  # better OCR quality
+                img_temp = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
+                pix.save(img_temp)
+                ocr_text = pytesseract.image_to_string(img_temp)
+                os.remove(img_temp)
+                text_chunks.append(ocr_text.strip())
+            else:
+                text_chunks.append(text)
+
+        pdf_doc.close()
+        os.remove(tmp_path)
+
+    return clean_text("\n\n".join(text_chunks))  # keep paragraph separation
+    with st.spinner("📄 Extracting text from PDF..."):
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            tmp.write(pdf_file.read())
+            tmp_path = tmp.name
+
+        text_chunks = []
+        pdf_doc = fitz.open(tmp_path)
+
+        # Pre-load all images for OCR in one go (avoids re-opening the PDF repeatedly)
+        ocr_pages_needed = [
+            page.number + 1
+            for page in pdf_doc
+            if not page.get_text("text").strip()
+        ]
+
+        ocr_images = {}
+        if ocr_pages_needed:
+            images = convert_from_path(tmp_path, first_page=min(ocr_pages_needed), last_page=max(ocr_pages_needed))
+            for idx, img in zip(ocr_pages_needed, images):
+                ocr_images[idx] = img
+
+        # Process each page
+        for page in pdf_doc:
+            page_num = page.number + 1
+            text = page.get_text("text").strip()
+
+            if text:
+                text_chunks.append(text)
+            elif page_num in ocr_images:
+                ocr_text = pytesseract.image_to_string(ocr_images[page_num])
+                text_chunks.append(ocr_text)
+
+        pdf_doc.close()
+        os.remove(tmp_path)
+                                                                                                                            
+    return clean_text(" ".join(text_chunks))
+def build_timestamped_transcript(result):
+    """Convert Whisper segments into a [MM:SS] transcript with 5-second grouping"""
+    transcript_lines = []
+    last_time_marker = 0
+    buffer_text = ""
+
+    for seg in result["segments"]:
+        start_time = int(seg["start"])
+        if start_time >= last_time_marker + 5:
+            if buffer_text.strip():
+                timestamp_str = f"[{last_time_marker//60:02d}:{last_time_marker%60:02d}]"
+                transcript_lines.append(f"{timestamp_str} {buffer_text.strip()}")
+            buffer_text = seg["text"]
+            last_time_marker = (start_time // 5) * 5
+        else:
+            buffer_text += " " + seg["text"]
+
+    if buffer_text.strip():
+        timestamp_str = f"[{last_time_marker//60:02d}:{last_time_marker%60:02d}]"
+        transcript_lines.append(f"{timestamp_str} {buffer_text.strip()}")
+
+    return "\n".join(transcript_lines)
 
 def process_audio_video(file, is_video=False):
     with st.spinner("🎙 Processing audio/video with Whisper..."):
@@ -42,13 +121,14 @@ def process_audio_video(file, is_video=False):
 
         model = whisper.load_model("base")
         result = model.transcribe(audio_path)
-        text = result["text"]
+
+        text = build_timestamped_transcript(result)
 
         os.remove(temp_input)
         if is_video:
             os.remove(audio_path)
 
-    return clean_text(text)
+    return text
 
 def process_article(url):
     with st.spinner("📰 Fetching and parsing article..."):
@@ -76,9 +156,10 @@ def process_video_url(url):
         AudioSegment.from_file(downloaded_file).export(audio_path, format="wav")
         model = whisper.load_model("base")
         result = model.transcribe(audio_path)
-        text = result["text"]
 
-    return clean_text(text)
+        text = build_timestamped_transcript(result)
+
+    return text
 
 # Progress bar for yt-dlp downloads
 def show_download_progress(d):
@@ -95,11 +176,31 @@ def save_text_file(text):
         f.write(text)
     return temp_txt
 
+def strip_html_tags(text):
+    return re.sub(r'<.*?>', '', text)
+
+def format_transcript(transcript):
+    """Convert [MM:SS] transcript into styled HTML blocks"""
+    pattern = r"\[(\d{2}:\d{2})\]"
+    parts = re.split(pattern, transcript)
+
+    formatted_blocks = []
+    for i in range(1, len(parts), 2):
+        timestamp = parts[i]
+        text = parts[i+1].strip()
+        block_html = f"""
+        <div style='margin-bottom:15px;'>
+            <div style='color:#ffcc00; font-weight:bold; font-size:14px;'>⏱ {timestamp}</div>
+            <div style='margin-left:10px; font-size:15px; line-height:1.5;'>{text}</div>
+        </div>
+        """
+        formatted_blocks.append(block_html)
+    return "\n".join(formatted_blocks)
+
 # ---------- Streamlit UI ----------
 
-st.title("📄 Multi-Source Text Extractor with Progress")
+st.title("📄 Multi-Source Text Extractor with Progress & Timestamps")
 
-# Initialize session state for progress
 if 'download_progress' not in st.session_state:
     st.session_state.download_progress = 0
 
@@ -138,14 +239,20 @@ elif option == "Article URL":
 
 # ---------- Output and Download ----------
 if extracted_text:
-    st.subheader("Extracted Text")
-    st.text_area("Output", extracted_text, height=300)
+    st.subheader("📝 Extracted Transcript")
 
-    txt_file_path = save_text_file(extracted_text)
+    # Show transcript with timestamps in HTML
+    html_transcript = format_transcript(extracted_text)
+    st.markdown(html_transcript, unsafe_allow_html=True)
+
+    # Prepare plain text without timestamps for download
+    plain_text_no_timestamps = re.sub(r"\[\d{2}:\d{2}\]\s*", "", extracted_text)
+
+    txt_file_path = save_text_file(plain_text_no_timestamps)
     with open(txt_file_path, "rb") as f:
         st.download_button(
-            label="Download as TXT",
+            label="📥 Download as TXT",
             data=f,
-            file_name="output.txt",
+            file_name="transcript.txt",
             mime="text/plain"
         )
