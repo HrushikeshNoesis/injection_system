@@ -2,7 +2,7 @@ import tempfile
 import os
 import re
 from pathlib import Path
-from llama_index.readers.file import PyMuPDFReader
+from llama_index.readers.file.pdf import PyMuPDFReader
 from pydub import AudioSegment
 import whisper
 from newspaper import Article
