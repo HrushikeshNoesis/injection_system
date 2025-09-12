@@ -8,3 +8,7 @@ PyMuPDF
 pytesseract
 pdf2image
 librosa
+lxml[html_clean]
+lxml_html_clean
+requests
+pandas
