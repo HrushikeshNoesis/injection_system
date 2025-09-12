@@ -1,0 +1,9 @@
+streamlit
+llama_index
+pydub
+whisper
+newspaper3k
+yt-dlp
+PyMuPDF
+pytesseract
+pdf2image
