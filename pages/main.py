@@ -151,9 +151,17 @@ def format_transcript(transcript):
         formatted_blocks.append(block_html)
     return "\n".join(formatted_blocks)
 # ---------- Streamlit UI ----------
+# ---------- Streamlit UI ----------
 st.title(":page_facing_up: Multi-Source Text Extractor with Progress & Timestamps")
+
+# # Sidebar navigation
+# if st.sidebar.button("📤 Go to Uploader"):
+#     st.switch_page("streamlit_uploader.py")
+
+
 if 'download_progress' not in st.session_state:
     st.session_state.download_progress = 0
+
 option = st.selectbox(
     "Choose input type",
     ["PDF", "Audio", "Video", "YouTube / Instagram URL", "Article URL"]
@@ -200,17 +208,6 @@ if extracted_text:
             file_name="transcript.txt",
             mime="text/plain"
         )
-Collapse
-
-
-
-
-
-
-Make a note of something
-
-
-
 
 
 

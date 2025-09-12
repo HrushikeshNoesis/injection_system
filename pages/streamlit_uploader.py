@@ -311,12 +311,17 @@ class StreamlitUploader:
         return results
     
     def run(self):
-        """Main application"""
+        #  # Sidebar for settings
+        # if st.sidebar.button("📊 Go to Dashboard"):
+        #  st.switch_page("main.py")
+        # """Main application"""
         # Header
         st.markdown('<h1 class="main-header">📁 File Uploader</h1>', unsafe_allow_html=True)
         st.markdown("### Upload files to Noesis Info staging server")
         
-        # Sidebar for settings
+        
+        
+       
         with st.sidebar:
             st.header("⚙️ Upload Settings")
             
