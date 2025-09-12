@@ -1,9 +1,0 @@
-streamlit
-llama-index==0.8.68
-pymupdf
-pytesseract
-pdf2image
-pydub
-openai-whisper
-newspaper3k
-yt-dlp

@@ -1,9 +1,4 @@
-#!/usr/bin/env python3
-"""
-Streamlit File Uploader for Noesis Info
-Modern web-based interface for uploading multiple files
-Supports both direct file uploads and CSV-based batch uploads
-"""
+
 
 import streamlit as st
 import requests
@@ -311,17 +306,12 @@ class StreamlitUploader:
         return results
     
     def run(self):
-        #  # Sidebar for settings
-        # if st.sidebar.button("📊 Go to Dashboard"):
-        #  st.switch_page("main.py")
-        # """Main application"""
+        """Main application"""
         # Header
         st.markdown('<h1 class="main-header">📁 File Uploader</h1>', unsafe_allow_html=True)
         st.markdown("### Upload files to Noesis Info staging server")
         
-        
-        
-       
+        # Sidebar for settings
         with st.sidebar:
             st.header("⚙️ Upload Settings")
             

@@ -1,7 +1,9 @@
+import streamlit as st
 import tempfile
 import os
 import re
 from pathlib import Path
+from llama_index.readers.file import PyMuPDFReader
 from pydub import AudioSegment
 import whisper
 from newspaper import Article
@@ -9,13 +11,34 @@ import yt_dlp
 import fitz
 import pytesseract
 from pdf2image import convert_from_path
-import streamlit as st
 # ---------- Helper Functions ----------
 def clean_text(text):
     """Remove extra spaces and newlines"""
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
 def process_pdf(pdf_file):
+    with st.spinner(":page_facing_up: Extracting text from PDF..."):
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
+            tmp.write(pdf_file.read())
+            tmp_path = tmp.name
+        pdf_doc = fitz.open(tmp_path)
+        text_chunks = []
+        for page_num in range(len(pdf_doc)):
+            page = pdf_doc[page_num]
+            text = page.get_text("text").strip()
+            # If little or no text, or suspicious encoding → OCR
+            if not text or len(text) < 20:
+                pix = page.get_pixmap(dpi=300)  # better OCR quality
+                img_temp = tempfile.NamedTemporaryFile(delete=False, suffix=".png").name
+                pix.save(img_temp)
+                ocr_text = pytesseract.image_to_string(img_temp)
+                os.remove(img_temp)
+                text_chunks.append(ocr_text.strip())
+            else:
+                text_chunks.append(text)
+        pdf_doc.close()
+        os.remove(tmp_path)
+    return clean_text("\n\n".join(text_chunks))  # keep paragraph separation
     with st.spinner(":page_facing_up: Extracting text from PDF..."):
         with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
             tmp.write(pdf_file.read())
@@ -88,36 +111,24 @@ def process_article(url):
         article.parse()
     return clean_text(article.text)
 def process_video_url(url):
-    temp_dir = None
-    try:
-        with st.spinner(":arrow_down: Downloading video and extracting audio..."):
-            temp_dir = tempfile.mkdtemp()
-            ydl_opts = {
-                'outtmpl': os.path.join(temp_dir, 'downloaded.%(ext)s'),
-                'format': 'bestaudio/best',
-                'quiet': True,
-                'progress_hooks': [lambda d: show_download_progress(d)],
-            }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url, download=True)
-                downloaded_file = ydl.prepare_filename(info)
-        
-        with st.spinner(":studio_microphone: Transcribing audio..."):
-            audio_path = os.path.join(temp_dir, "audio.wav")
-            AudioSegment.from_file(downloaded_file).export(audio_path, format="wav")
-            model = whisper.load_model("base")
-            result = model.transcribe(audio_path)
-            text = build_timestamped_transcript(result)
-        
-        return text
-    except Exception as e:
-        st.error(f"Error processing video URL: {str(e)}")
-        return None
-    finally:
-        # Clean up temporary files
-        if temp_dir and os.path.exists(temp_dir):
-            import shutil
-            shutil.rmtree(temp_dir, ignore_errors=True)
+    with st.spinner(":arrow_down: Downloading video and extracting audio..."):
+        temp_dir = tempfile.mkdtemp()
+        ydl_opts = {
+            'outtmpl': os.path.join(temp_dir, 'downloaded.%(ext)s'),
+            'format': 'bestaudio/best',
+            'quiet': True,
+            'progress_hooks': [lambda d: show_download_progress(d)],
+        }
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            downloaded_file = ydl.prepare_filename(info)
+    with st.spinner(":studio_microphone: Transcribing audio..."):
+        audio_path = os.path.join(temp_dir, "audio.wav")
+        AudioSegment.from_file(downloaded_file).export(audio_path, format="wav")
+        model = whisper.load_model("base")
+        result = model.transcribe(audio_path)
+        text = build_timestamped_transcript(result)
+    return text
 # Progress bar for yt-dlp downloads
 def show_download_progress(d):
     if d['status'] == 'downloading':
@@ -150,17 +161,9 @@ def format_transcript(transcript):
         formatted_blocks.append(block_html)
     return "\n".join(formatted_blocks)
 # ---------- Streamlit UI ----------
-# ---------- Streamlit UI ----------
 st.title(":page_facing_up: Multi-Source Text Extractor with Progress & Timestamps")
-
-# # Sidebar navigation
-# if st.sidebar.button("📤 Go to Uploader"):
-#     st.switch_page("streamlit_uploader.py")
-
-
 if 'download_progress' not in st.session_state:
     st.session_state.download_progress = 0
-
 option = st.selectbox(
     "Choose input type",
     ["PDF", "Audio", "Video", "YouTube / Instagram URL", "Article URL"]
@@ -181,12 +184,8 @@ elif option == "Video":
 elif option == "YouTube / Instagram URL":
     video_url = st.text_input("Enter YouTube or Instagram video URL")
     if video_url and st.button("Process Video URL"):
-        # Reset progress bar
-        st.session_state.download_progress = 0
-        progress_bar = st.progress(0)
+        st.progress(st.session_state.download_progress)
         extracted_text = process_video_url(video_url)
-        # Clear progress bar after processing
-        progress_bar.empty()
 elif option == "Article URL":
     article_url = st.text_input("Enter article URL")
     if article_url and st.button("Process Article"):
@@ -207,8 +206,3 @@ if extracted_text:
             file_name="transcript.txt",
             mime="text/plain"
         )
-
-
-
-
-
