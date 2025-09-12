@@ -1,10 +1,11 @@
+
 import streamlit as st
 import tempfile
 import os
 import re
 from pathlib import Path
 from llama_index.readers.file import PyMuPDFReader
-from pydub import AudioSegment
+import librosa
 import whisper
 from newspaper import Article
 import yt_dlp
